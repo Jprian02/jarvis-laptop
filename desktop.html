@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Desktop</title>
+<meta name="theme-color" content="#06223a">
+<link rel="icon" href="/jarvis.ico">
+<style>
+/* Blue glass. The light gets brighter with what Jarvis is doing. */
+:root { --deep: #041828; --mid: #0a3a5c; --lit: #7fd8ff; --ink: #e4f6ff; --soft: #9cc7de; --line: rgba(127,216,255,.28); --raise: rgba(80,180,240,.09); --warn: #ffc58a; }
+body[data-state=listening] { --mid: #0d6184; --lit: #c2f3ff; --soft: #b9dfee; }
+body[data-state=thinking]  { --mid: #143f7d; --lit: #9dbcff; --soft: #b3c9ea; }
+body[data-state=speaking]  { --mid: #0b5a78; --lit: #a4ecff; --soft: #b3dbea; }
+body[data-state=off]       { --mid: #1b2c38; --lit: #7b909c; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { color: var(--ink); background: radial-gradient(ellipse 75% 80% at 36% 34%, var(--mid), var(--deep) 78%); overflow: hidden;
+  font: 400 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+h1, h2, .state, .say, button, input, .num { font-family: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif; }
+button, input { font-size: 15px; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+.app { height: 100%; display: grid; grid-template-columns: minmax(0,1fr) 330px; grid-template-rows: minmax(0,1fr); }
+.clock { position: absolute; left: 30px; top: 22px; font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; line-height: 1.15; }
+.clock b { display: block; font-size: 34px; font-weight: 300; color: var(--lit); font-variant-numeric: tabular-nums; }
+.clock span { color: var(--soft); }
+.stage { position: relative; display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; min-width: 0; min-height: 0; padding: 0 32px 22px; }
+.orb { justify-self: center; width: min(50vh, 460px); aspect-ratio: 1; margin-top: 6px; border-radius: 50%; }
+.orb canvas { width: 100%; height: 100%; display: block; }
+.state { text-align: center; color: var(--lit); font-size: 20px; margin: 0 0 12px; }
+
+.talk { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 720px; justify-self: center;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 4px 8px; }
+.talk > :first-child { margin-top: auto; }
+.talk p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.you { color: var(--soft); align-self: flex-end; text-align: right; max-width: 80%; }
+.say { font-size: 19px; line-height: 1.35; max-width: 62ch; }
+.say:not(.last) { font-size: 16px; opacity: .8; }
+.empty { color: var(--soft); text-align: center; margin: auto !important; max-width: 46ch; }
+
+.ask { width: 100%; max-width: 720px; justify-self: center; padding-top: 14px; }
+.confirm { display: flex; gap: 10px; margin-bottom: 12px; }
+.confirm button { flex: 1; padding: 11px; border-radius: 6px; border: 1px solid var(--ink); }
+.confirm .yes { background: var(--lit); color: #04202f; border-color: var(--lit); }
+.box { display: flex; border: 1px solid var(--line); border-bottom: 2px solid var(--lit); background: var(--raise); padding: 0 14px; }
+.box input { flex: 1; min-width: 0; background: none; border: 0; padding: 11px 2px; font-size: 18px; outline: 0; }
+.box:focus-within { border-color: var(--lit); }
+.box input::placeholder { color: var(--soft); }
+.box button { padding: 0 4px 0 18px; font-size: 17px; }
+
+.side { background: var(--raise); border-left: 1px solid var(--line); padding: 22px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 26px;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+h2 { color: var(--lit); font-size: 18px; font-weight: 600; margin: 0 0 8px; }
+.side p { margin: 0; color: var(--soft); }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 10px; align-items: center; padding: 6px 0; }
+.rows li + li { border-top: 1px solid var(--line); }
+.rows span { display: block; overflow-wrap: anywhere; }
+.rows small { color: var(--soft); font-size: 13px; }
+.rows .low { color: var(--warn); }
+.link { color: var(--soft); text-decoration: underline; text-underline-offset: 3px; font-size: 14px; padding: 5px 0 5px 6px; }
+.link:hover { color: var(--ink); }
+
+/* Readings drawn in dots, like the orb */
+.gauge { display: grid; grid-template-columns: 76px 1fr 46px; align-items: center; gap: 8px; height: 27px; }
+.track { position: relative; height: 7px; }
+.track i { position: absolute; inset: 0; background: radial-gradient(circle at 4px 50%, var(--lit) 2.5px, transparent 3.1px) 0 0/8px 7px repeat-x; }
+.track i:first-child { opacity: .24; }
+.num { text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--lit); margin: 0; }
+.music { display: flex; gap: 18px; margin-top: 8px; }
+.music button, .quick button { padding: 8px 0; }
+.quick { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+.quick button { text-align: left; border-bottom: 1px solid var(--line); min-height: 40px; }
+.quick button:hover, .music button:hover { border-color: var(--lit); color: var(--lit); }
+.foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.foot p { font-size: 13px; }
+
+dialog { width: min(460px, 92vw); border: 0; border-radius: 10px; padding: 24px 26px; background: #07293f; color: var(--ink); border: 1px solid var(--lit) !important; }
+dialog::backdrop { background: rgba(0,0,0,.55); }
+dialog label { display: flex; gap: 14px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+dialog input[type=checkbox] { width: 19px; height: 19px; accent-color: var(--lit); margin: 2px 0 0; flex: none; }
+dialog small { display: block; color: var(--soft); font-size: 13.5px; }
+dialog h2 { font-size: 21px; }
+.name { align-items: center; } .name input { flex: 1; min-width: 0; background: var(--raise); border: 1px solid var(--line); border-bottom-color: var(--lit); padding: 8px 10px; }
+.glass { display: block; cursor: default; } .glass input { margin-top: 10px; }
+.pair { margin: 16px 0; }
+.pair b { font-family: Bahnschrift, "Segoe UI", sans-serif; font-size: 18px; font-weight: 600; }
+.end { display: flex; justify-content: space-between; }
+.end button, .pair button { padding: 9px 15px; border: 1px solid var(--lit); border-radius: 6px; }
+.end .main { background: var(--lit); color: #04202f; }
+
+@media (max-width: 820px) {
+  body { overflow: auto; } .app { display: block; height: auto; } .stage { height: 100vh; padding: 0 18px 16px; }
+}
+@media (max-height: 620px) { .orb { width: 40vh; } }
+@media (max-width: 1000px) { .clock b { font-size: 24px; } .clock span { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body data-state="idle">
+<div class="app">
+  <main class="stage">
+    <div class="clock"><b id="time"></b><span id="date"></span></div>
+    <button class="orb" id="orb" aria-label="Talk to Jarvis"><canvas id="c"></canvas></button>
+    <h1 class="state" id="state" role="status">Starting…</h1>
+    <div class="talk" id="talk" aria-live="polite"><p class="empty" id="empty">Click the orb and speak, or type below. Try “open Chrome”, “volume 40” or “DBMS assignment due Friday”.</p></div>
+    <form class="ask" id="ask">
+      <div class="confirm" id="confirm" hidden><button type="button" class="yes" id="yes">Yes</button><button type="button" id="no">No</button></div>
+      <div class="box"><input id="text" autocomplete="off" maxlength="2000" placeholder="Type a command or a question" aria-label="Type a command or a question"><button>Send</button></div>
+    </form>
+  </main>
+  <aside class="side">
+    <section id="today"></section>
+    <section id="playing" hidden><h2>Playing</h2><div id="song"></div>
+      <div class="music"><button data-media="previous">Previous</button><button id="pp">Pause</button><button data-media="next">Next</button></div></section>
+    <section><h2>Laptop</h2><div id="gauges"></div>
+      <label class="gauge" id="volrow" hidden><span>Volume</span><input type="range" id="volume" min="0" max="100"><span class="num" id="voln"></span></label>
+      <label class="gauge" id="brirow" hidden><span>Brightness</span><input type="range" id="brightness" min="5" max="100"><span class="num" id="brin"></span></label></section>
+    <section><h2>Shortcuts</h2><div class="quick" id="quick"></div></section>
+    <div class="foot"><p id="brain"></p><button class="link" id="gear">Settings</button></div>
+  </aside>
+</div>
+
+<dialog id="hello" aria-labelledby="hh">
+  <form id="helloform">
+    <h2 id="hh">What should I call you?</h2>
+    <label class="name"><input id="hname" maxlength="40" autocomplete="off" aria-labelledby="hh"></label>
+    <div class="end" style="margin-top:16px"><button type="button" id="skip">Skip</button><button class="main">Save name</button></div>
+  </form>
+</dialog>
+<dialog id="settings" aria-labelledby="sh">
+  <h2 id="sh">Settings</h2>
+  <label class="name"><span>Your name<small>What Jarvis calls you. Saved on this laptop.</small></span><input id="name" maxlength="40" autocomplete="off"></label>
+  <label id="lw"><input type="checkbox" data-set="wake"><span>Listen for “Jarvis”<small>Turn off while gaming. The orb and Ctrl+Alt+J still work.</small></span></label>
+  <label id="lo"><input type="checkbox" data-set="online"><span>Listen online with Google<small>More accurate. Off keeps your voice on this laptop.</small></span></label>
+  <label id="ls"><input type="checkbox" data-set="startup"><span>Start Jarvis with Windows</span></label>
+  <label><input type="checkbox" data-set="window"><span>Open this window when Jarvis starts<small>If off, say “open your window” or right-click the small orb.</small></span></label>
+  <label class="glass" id="glassrow"><span>See-through window <span id="glassn"></span><small>Lower shows more of your wallpaper. Higher is easier to read.</small></span><input type="range" id="glass" min="60" max="100"></label>
+  <div class="pair" id="pair"><button id="showpair">Show phone pairing details</button></div>
+  <div class="end"><button id="quit">Quit Jarvis</button><button class="main" id="close">Done</button></div>
+</dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id), KEY = location.hash.slice(1);
+let last = 0, boot = "", st = { state: "idle", level: 0 }, misses = 0, quitting = false, setts = null, greeted = false;
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Jarvis-Key": KEY }, body: body && JSON.stringify(body) });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+const act = (action, value) => api("/do", { action, value }).catch(() => {});
+const say = text => { act("say", text); setTimeout(poll, 60); };
+
+/* ---- what Jarvis is doing ---- */
+let polling = false, timer = 0;
+async function poll() {
+  if (polling) return;
+  polling = true; clearTimeout(timer);
+  try {
+    let s = await api("/state?after=" + last);
+    if (boot && s.boot !== boot) { location.reload(); return; }  // Jarvis restarted, maybe with a newer window
+    boot = s.boot; misses = 0; st = s; show(s);
+  } catch (e) {
+    if (++misses >= 3 || quitting) {
+      st = { state: "off", level: 0 }; document.body.dataset.state = "off";
+      $("state").textContent = quitting ? "Jarvis is closed" : "Jarvis isn't running. Open Jarvis.exe to continue.";
+      if (quitting) window.close();
+    }
+  }
+  polling = false;
+  timer = setTimeout(poll, document.hidden ? 3000 : st.state === "idle" || st.state === "off" ? 700 : 120);
+}
+function show(s) {
+  if (s.ask_name && !greeted) { greeted = true; $("hello").showModal(); }
+  document.body.dataset.state = s.state;
+  const t = { listening: "Listening", thinking: "Thinking", speaking: "Speaking. Click to stop" }[s.state] ||
+    (!s.voice ? "Ready" : s.wake && s.wake_ready ? `Say “${s.phrase}”` : "Click to talk");
+  if ($("state").textContent !== t) $("state").textContent = t;
+  $("orb").disabled = !s.voice;
+  const talk = $("talk"), end = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60;
+  $("confirm").hidden = !s.question;
+  if (!s.events.length) return;
+  $("empty")?.remove();
+  for (const e of s.events) {
+    last = Math.max(last, e.id);
+    if (e.who === "jarvis") talk.querySelector(".last")?.classList.remove("last");
+    talk.append(el("p", e.who === "you" ? "you" : "say last", e.text));
+  }
+  while (talk.children.length > 80) talk.firstChild.remove();
+  if (end) talk.scrollTop = talk.scrollHeight;
+  side();
+}
+$("orb").onclick = () => { act(st.state === "speaking" ? "stop" : "talk"); setTimeout(poll, 60); };
+$("ask").onsubmit = e => { e.preventDefault(); const v = $("text").value.trim(); if (v) { say(v); $("text").value = ""; } };
+$("yes").onclick = () => { $("confirm").hidden = true; say("yes"); $("text").focus(); };
+$("no").onclick = () => { $("confirm").hidden = true; say("no"); $("text").focus(); };
+
+/* ---- right side ---- */
+let sideTimer = 0, touching = 0;
+async function side() {
+  clearTimeout(sideTimer);
+  if (!document.hidden) try { draw(await api("/side")); } catch (e) {}
+  sideTimer = setTimeout(side, 4000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); side(); requestAnimationFrame(paint); } });
+
+function list(title, items, make) {
+  const u = el("ul", "rows"); items.forEach(i => u.append(make(i)));
+  const f = document.createDocumentFragment(); f.append(el("h2", "", title), u); return f;
+}
+let todayNow = "", song = "", now3 = [null, 0, 0];
+function draw(d) {
+  const j = JSON.stringify(d.today);
+  if (j !== todayNow) { todayNow = j; today(d.today); }
+  $("brain").textContent = d.brain;
+  $("playing").hidden = !d.playing;
+  if (d.playing) {
+    const s = JSON.stringify(d.playing);
+    if (s !== song) { song = s; $("song").replaceChildren(el("span", "", d.playing.title), el("p", "", d.playing.artist)); }
+    $("pp").textContent = d.playing.playing ? "Pause" : "Play";
+  }
+  const l = d.laptop, g = $("gauges");
+  now3 = l ? [l.battery, l.cpu, l.memory] : [null, 0, 0];
+  if (l) {
+    const rows = [["Processor", l.cpu], ["Memory", l.memory], ["Disk", l.disk, l.free + " GB free"]];
+    if (l.battery != null) rows.unshift([l.charging ? "Charging" : "Battery", l.battery]);
+    g.replaceChildren(...rows.map(([n, v, tip]) => {
+      const r = el("div", "gauge"), t = el("span", "track"), a = el("i"), b = el("i");
+      b.style.clipPath = `inset(0 ${100 - v}% 0 0)`; t.append(a, b); if (tip) r.title = tip;
+      r.append(el("span", "", n), t, el("span", "num", v + "%")); return r;
+    }));
+  }
+  if (Date.now() - touching > 2500) for (const [k, row, num] of [["volume", "volrow", "voln"], ["brightness", "brirow", "brin"]]) {
+    $(row).hidden = d[k] == null;
+    if (d[k] != null) { $(k).value = d[k]; $(num).textContent = d[k] + "%"; }
+  }
+}
+function today(t) {
+  const box = $("today"); box.replaceChildren();
+  if (!t) { box.append(el("h2", "", "Today"), el("p", "", "Reminders and classes are off. See jarvis_log.txt.")); return; }
+  const parts = [];
+  if (t.classes.length) parts.push(list("Classes today", t.classes, c => { const li = el("li"); li.append(el("span", "", c.what), el("small", "", c.time)); return li; }));
+  if (t.due.length) parts.push(list("Due", t.due, d => row(d.what, d.when, "Done", () => act("due_done", d.what), /late|today|tomorrow/.test(d.when))));
+  if (t.reminders.length) parts.push(list("Reminders", t.reminders, r => row(r.text, r.when, "Remove", () => act("reminder_remove", r.id))));
+  if (t.attendance.length) parts.push(list("Attendance", t.attendance, a => { const li = el("li"); li.append(el("span", "", a.what), el("span", "num" + (a.low ? " low" : ""), a.percent + "%" + (a.low ? ", low" : ""))); return li; }));
+  if (!parts.length) { box.append(el("h2", "", "Today"), el("p", "", "Nothing saved yet. Tell Jarvis “on Monday I have maths at 9” or “remind me to study at 9 PM”.")); return; }
+  parts.forEach((p, i) => { if (i) p.firstChild.style.marginTop = "20px"; box.append(p); });
+}
+function row(a, b, label, fn, soon) {
+  const li = el("li"), s = el("span"), btn = el("button", "link", label);
+  s.append(el("span", "", a), el("small", soon ? "low" : "", b)); btn.setAttribute("aria-label", label + ": " + a);
+  btn.onclick = async () => { btn.disabled = true; await fn(); side(); };
+  li.append(s, btn); return li;
+}
+for (const [k, num] of [["volume", "voln"], ["brightness", "brin"]]) {
+  $(k).oninput = e => { touching = Date.now(); $(num).textContent = e.target.value + "%"; };
+  $(k).onchange = e => { touching = Date.now(); act(k, +e.target.value); };
+}
+document.querySelectorAll("[data-media]").forEach(b => b.onclick = async () => { await act("media", b.dataset.media); side(); });
+$("pp").onclick = async () => { await act("media", $("pp").textContent === "Pause" ? "pause" : "play"); side(); };
+for (const [name, cmd] of [["Chrome", "open chrome"], ["VS Code", "open vs code"], ["YouTube", "open youtube.com"], ["Spotify", "open spotify"],
+  ["Downloads", "open downloads"], ["Briefing", "briefing"], ["Screenshot", "take a screenshot"], ["Lock laptop", "lock laptop"]]) {
+  const b = el("button", "", name); b.onclick = () => say(cmd); $("quick").append(b);
+}
+
+/* ---- settings ---- */
+$("helloform").onsubmit = e => { e.preventDefault(); act("name", $("hname").value); $("hello").close(); $("text").focus(); };
+$("skip").onclick = () => $("hello").close();
+$("hello").onclose = () => { if (!$("hname").value.trim()) act("name", ""); };
+$("name").onchange = e => act("name", e.target.value);
+$("gear").onclick = async () => {
+  try { setts = await api("/settings"); } catch (e) { return; }
+  document.querySelectorAll("[data-set]").forEach(i => i.checked = setts[i.dataset.set]);
+  for (const i of ["lw", "lo", "ls"]) $(i).hidden = !setts.voice;
+  $("name").value = setts.name; $("glass").value = setts.glass; $("glassn").textContent = setts.glass + "%";
+  $("pair").replaceChildren($pairBtn); $("settings").showModal();
+};
+const $pairBtn = $("showpair");
+$pairBtn.onclick = () => {
+  const a = el("p", "", "Laptop address: "), b = el("p", "", "Pairing code: ");
+  a.append(el("b", "", setts.address)); b.append(el("b", "", setts.code));
+  $("pair").replaceChildren(a, b, el("small", "", "Type both into Jarvis settings on your phone. Phone and laptop must share the same Wi-Fi."));
+};
+document.querySelectorAll("[data-set]").forEach(i => i.onchange = () => act(i.dataset.set, i.checked));
+$("glass").oninput = e => { $("glassn").textContent = e.target.value + "%"; act("glass", +e.target.value); };
+$("glass").onchange = e => act("glass_save", +e.target.value);
+$("close").onclick = () => $("settings").close();
+$("quit").onclick = () => { quitting = true; $("settings").close(); act("quit"); setTimeout(poll, 1500); };
+
+/* ---- the orb ---- */
+const c = $("c"), x = c.getContext("2d"), N = 620, P = [], G = Math.PI * (3 - Math.sqrt(5));
+for (let i = 0; i < N; i++) { const y = 1 - (i + .5) / N * 2, r = Math.sqrt(1 - y * y); P.push([Math.cos(G * i) * r, y, Math.sin(G * i) * r]); }
+// One glowing dot drawn once and reused: much cheaper than a blur on every dot.
+const glow = el("canvas"); glow.width = glow.height = 32;
+{ const g = glow.getContext("2d"), f = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  f.addColorStop(0, "#fff"); f.addColorStop(.22, "#bdeeff"); f.addColorStop(.42, "rgba(70,180,255,.42)"); f.addColorStop(1, "rgba(40,140,255,0)");
+  g.fillStyle = f; g.fillRect(0, 0, 32, 32); }
+const seen = [0, 0, 0];
+function clock() {
+  const d = new Date(), t = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }).toUpperCase();
+  if ($("time").textContent !== t) { $("time").textContent = t; $("date").textContent = d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }); }
+  return d;
+}
+function rings(w, m, s) {
+  const lit = s === "off" ? "123,144,156" : s === "thinking" ? "157,188,255" : "127,216,255", sec = clock().getSeconds(), T = Math.PI * 2, top = -Math.PI / 2;
+  x.lineCap = "butt";
+  // Outer ring: sixty marks that fill up with the seconds.
+  for (let i = 0; i < 60; i++) {
+    const a = top + i / 60 * T, big = i % 5 === 0, r1 = w * .485, r0 = r1 - w * (big ? .022 : .012);
+    x.strokeStyle = `rgba(${lit},${i <= sec ? .95 : .25})`; x.lineWidth = w * (big ? .004 : .0025);
+    x.beginPath(); x.moveTo(m + Math.cos(a) * r0, m + Math.sin(a) * r0); x.lineTo(m + Math.cos(a) * r1, m + Math.sin(a) * r1); x.stroke();
+  }
+  // Three arcs: battery, processor, memory, the same readings as on the right.
+  now3.forEach((v, i) => {
+    if (v == null) return;
+    seen[i] += (v - seen[i]) * .1;
+    const from = top + .06 + i * T / 3, span = T / 3 - .12, r = w * .445;
+    x.lineWidth = w * .008; x.strokeStyle = `rgba(${lit},.2)`; x.beginPath(); x.arc(m, m, r, from, from + span); x.stroke();
+    x.strokeStyle = i === 0 && v <= 20 ? "#ffc58a" : `rgba(${lit},.95)`; x.beginPath(); x.arc(m, m, r, from, from + span * Math.max(.01, seen[i] / 100)); x.stroke();
+  });
+  // Inner broken ring turns with the orb, fast while thinking.
+  x.lineWidth = w * .003; x.strokeStyle = `rgba(${lit},.55)`;
+  for (let i = 0; i < 4; i++) { const a = -ang * .8 + i * T / 4; x.beginPath(); x.arc(m, m, w * .415, a, a + .95); x.stroke(); }
+}
+const calm = matchMedia("(prefers-reduced-motion: reduce)"), CT = Math.cos(.35), ST = Math.sin(.35);
+let ang = 0, tm = 0, prev = 0, lvl = 0, spin = .25;
+function paint(now) {
+  if (document.hidden) return;                       // costs nothing while hidden or minimised
+  requestAnimationFrame(paint);
+  const s = st.state, gap = s === "idle" || s === "off" ? 62 : 32;
+  if (now - prev < gap) return;                      // about 15 frames a second when idle, 30 when busy
+  const dt = Math.min((now - prev) / 1000, .1); prev = now;
+  const w = Math.round(c.clientWidth * Math.min(devicePixelRatio, 2)); if (c.width !== w) c.width = c.height = w;
+  const want = { listening: .5, thinking: 2.2, speaking: .7, off: 0 }[s] ?? .25;
+  spin += (want - spin) * .12; lvl += ((st.level || 0) - lvl) * .35;
+  if (!calm.matches) { ang += spin * dt; tm += dt; }
+  const ca = Math.cos(ang), sa = Math.sin(ang), R = w * .315, m = w / 2, u = w / 460;
+  x.clearRect(0, 0, w, w); x.globalAlpha = 1; rings(w, m, s);
+  for (const [px, py, pz] of P) {
+    const X = px * ca + pz * sa, z = pz * ca - px * sa, y = py * CT - z * ST, d = (py * ST + z * CT + 1) / 2;
+    const k = s === "listening" ? 1 + (.02 + lvl * .16) * Math.sin(py * 9 + tm * 8) : s === "thinking" ? 1 + .06 * Math.sin(py * 7 - tm * 10)
+      : s === "speaking" ? 1 + .07 * (Math.sin(tm * 7) + 1) / 2 * Math.sin(px * 5 + tm * 4) : 1 + .012 * Math.sin(tm * 1.6);
+    x.globalAlpha = s === "off" ? .1 + d * .25 : .12 + d * d * .88;
+    const r = (2.2 + 5.2 * d) * u;
+    x.drawImage(glow, m + X * R * k - r, m + y * R * k - r, r * 2, r * 2);
+  }
+}
+poll(); side(); requestAnimationFrame(paint); $("text").focus();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+google-genai
+psutil
+pyautogui
+pyperclip
+pillow
+pycaw
+comtypes
